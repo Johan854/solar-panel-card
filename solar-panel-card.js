@@ -1,10 +1,37 @@
+{ // bloc isolé
 /*
  * Solar Panel Card — carte Home Assistant de suivi de production et de rendement solaire
  * Style verre, thème clair/sombre automatique, éditeur visuel, en français.
  * Auteur : Johan854 — Licence MIT
  */
 
-const SPC_VERSION = "1.0.0";
+const SPC_VERSION = "1.1.0";
+
+/* === NUANCE COMMUNE v2 (cartes Johan854) === */
+const GV_NUANCES = [["braise", "Braise (rouge)", "#e0524f"], ["ocean", "Océan (bleu)", "#2f8fd8"], ["lagon", "Lagon (turquoise)", "#1fb5a8"], ["foret", "Forêt (vert)", "#3fae5a"], ["lavande", "Lavande (violet)", "#8a63d8"], ["framboise", "Framboise (rose)", "#e05597"], ["ambre", "Ambre (orange)", "#e8902c"], ["ardoise", "Ardoise (neutre)", "#7d8595"]];
+const GV_DEFAULTS = { nuance: "theme", intensite: 1 };
+const gvAccent = (c) => {
+  const p = c && c.nuance_perso;
+  if (c && c.nuance === "perso") {
+    if (Array.isArray(p) && p.length === 3) return "#" + p.map((v) => Math.max(0, Math.min(255, Math.round(+v || 0))).toString(16).padStart(2, "0")).join("");
+    if (typeof p === "string" && /^#?[0-9a-f]{6}$/i.test(p.trim())) return "#" + p.trim().replace("#", "");
+  }
+  const n = GV_NUANCES.find((x) => x[0] === (c && c.nuance));
+  return n ? n[2] : "var(--carte-nuance)";
+};
+const gvStyle = (c, dark) => {
+  const i = Number(c && c.intensite), ai = Number.isFinite(i) ? Math.max(0, Math.min(2, i)) : 1;
+  const m = (pct, base) => `color-mix(in srgb,var(--acc-ui) ${+(pct * ai).toFixed(1)}%,${base})`;
+  const bg = dark ? `linear-gradient(160deg,${m(5, "#1b1e32")} 0%,${m(11, "#1f1b2c")} 55%,${m(22, "#1c1620")} 100%)`
+    : `linear-gradient(160deg,${m(2, "#f8f9fd")} 0%,${m(5, "#eef1f8")} 55%,${m(11, "#f8f8fa")} 100%)`;
+  return `--acc-ui:${gvAccent(c)};--g-bg-x:${bg};--acc-ui-x:color-mix(in srgb,var(--acc-ui) ${dark ? "80%,#fff" : "82%,#000"})`;
+};
+const GV_FIELDS = [
+  { name: "nuance", selector: { select: { mode: "dropdown", options: [{ value: "theme", label: "Selon le thème (couleurs d'origine)" }, ...GV_NUANCES.map((n) => ({ value: n[0], label: n[1] })), { value: "perso", label: "Personnalisée" }] } } },
+  { name: "nuance_perso", selector: { color_rgb: {} } },
+  { name: "intensite", selector: { number: { min: 0, max: 2, step: 0.1, mode: "slider" } } }];
+const GV_LABELS = { nuance: "Nuance de couleur", nuance_perso: "Couleur personnalisée (nuance « Personnalisée »)", intensite: "Intensité de la nuance" };
+/* === FIN NUANCE COMMUNE === */
 
 const SPC_DEFAULT_IMG =
   "data:image/svg+xml;utf8," +
@@ -43,7 +70,8 @@ class SolarPanelCard extends HTMLElement {
     return {
       title: "Production solaire",
       image: "/local/image/panneaux.png",
-      hue: 40,
+      theme: "auto",
+      ...GV_DEFAULTS,
       power: "sensor.esp_tableau_production_solaire_puissance",
       peak_power: 1440,
       irradiance: "sensor.irradiance_estimee",
@@ -68,7 +96,7 @@ class SolarPanelCard extends HTMLElement {
     if (!config.power && !(Array.isArray(config.ilots) && config.ilots.length)) {
       throw new Error("Indique au moins une entité « power » ou un îlot");
     }
-    this._config = { hue: 40, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, ...config };
+    this._config = { theme: "auto", ...GV_DEFAULTS, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, ...config };
     this._lastFetch = 0;
     this._chart = "";
     this._html = "";
@@ -127,6 +155,14 @@ class SolarPanelCard extends HTMLElement {
       }));
     }
     return [];
+  }
+
+  _isDark() {
+    const t = this._config.theme;
+    if (t === "dark" || t === "sombre") return true;
+    if (t === "light" || t === "clair") return false;
+    if (this._hass?.themes && typeof this._hass.themes.darkMode === "boolean") return this._hass.themes.darkMode;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   }
 
   _pr(p, peak, g) {
@@ -259,16 +295,16 @@ class SolarPanelCard extends HTMLElement {
     this._chart = `
 <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart">
   <defs><linearGradient id="spcg" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="var(--spc-accent)" stop-opacity=".55"/>
-    <stop offset="1" stop-color="var(--spc-accent)" stop-opacity="0"/></linearGradient></defs>
+    <stop offset="0" stop-color="var(--ac)" stop-opacity=".55"/>
+    <stop offset="1" stop-color="var(--ac)" stop-opacity="0"/></linearGradient></defs>
   ${ticks}
   <line x1="${L}" x2="${L + iw}" y1="${T + ih}" y2="${T + ih}" class="grid"/>
   <text x="${L - 4}" y="${T + 8}" class="ax" text-anchor="end">${spcFmt(maxP / 1.1)}</text>
   <text x="${L - 4}" y="${T + ih}" class="ax" text-anchor="end">0</text>
   ${irrId ? `<text x="${L + iw + 4}" y="${T + 8}" class="ax">${spcFmt(maxG / 1.1)}</text>` : ""}
   <path d="${area}" fill="url(#spcg)"/>
-  <path d="${line}" fill="none" stroke="var(--spc-accent)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
-  ${gline ? `<path d="${gline}" fill="none" stroke="var(--spc-sun)" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : ""}
+  <path d="${line}" fill="none" stroke="var(--ac)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+  ${gline ? `<path d="${gline}" fill="none" stroke="var(--mu)" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : ""}
 </svg>`;
   }
 
@@ -296,8 +332,7 @@ class SolarPanelCard extends HTMLElement {
     if (!this._config || !this._hass) return;
     const c = this._config;
     const h = this._hass;
-    const dark = h.themes && typeof h.themes.darkMode === "boolean" ? h.themes.darkMode : true;
-    const hue = Number(c.hue) || 0;
+    const dark = this._isDark();
 
     const ilots = this._ilots();
     let power = this._num(c.power);
@@ -369,21 +404,12 @@ class SolarPanelCard extends HTMLElement {
 
     const html = `
 <style>
-:host{
-  --spc-accent:hsl(${hue},90%,${dark ? 58 : 45}%);
-  --spc-sun:hsl(${(hue + 150) % 360},80%,${dark ? 62 : 42}%);
-  --spc-text:${dark ? "#f2f4f8" : "#1c2330"};
-  --spc-sub:${dark ? "rgba(242,244,248,.65)" : "rgba(28,35,48,.6)"};
-  --spc-glass:${dark ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.55)"};
-  --spc-border:${dark ? "rgba(255,255,255,.14)" : "rgba(255,255,255,.8)"};
-  --spc-tile:${dark ? "rgba(255,255,255,.06)" : "rgba(255,255,255,.6)"};
-  --spc-good:#3ecf8e;--spc-warn:#f5a524;--spc-bad:#f2545b;
-}
+ha-card.dark{--tx:#f4f6fb;--mu:#a9afc0;--bg:var(--g-bg-x,linear-gradient(160deg,#1b1e32 0%,#1f1b2c 55%,#1c1620 100%));--bd:rgba(255,255,255,.14);--sh:0 .6em 2em rgba(0,0,0,.35);--gl:rgba(255,255,255,.07);--glb:rgba(255,255,255,.13);--fi:rgba(255,255,255,.1);--fib:rgba(255,255,255,.18);--wa:#ff7a76}
+ha-card.light{--tx:#1c2030;--mu:#5d6477;--bg:var(--g-bg-x,linear-gradient(160deg,#f8f9fd 0%,#eef1f8 55%,#f8f8fa 100%));--bd:rgba(20,24,40,.12);--sh:0 .4em 1.4em rgba(20,24,40,.12);--gl:rgba(255,255,255,.7);--glb:rgba(20,24,40,.1);--fi:rgba(20,24,40,.06);--fib:rgba(20,24,40,.14);--wa:#d64541}
 ha-card{
-  background:var(--spc-glass);
-  backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
-  border:1px solid var(--spc-border);border-radius:22px;overflow:hidden;color:var(--spc-text);
-  box-shadow:0 8px 32px rgba(0,0,0,${dark ? ".35" : ".12"});
+  --ac:var(--acc-ui-x,#e8902c);--acs:color-mix(in srgb,var(--ac) 16%,transparent);
+  --spc-good:#3ecf8e;--spc-warn:#f5a524;--spc-bad:#f2545b;
+  background:var(--bg);border:1px solid var(--bd);border-radius:24px;overflow:hidden;color:var(--tx);box-shadow:var(--sh);
 }
 .hero{position:relative;height:${Number(c.image_height) || 170}px;cursor:pointer}
 .hero img{width:100%;height:100%;object-fit:${c.image_fit || "cover"};display:block}
@@ -399,42 +425,42 @@ ha-card{
 .big span{font-size:18px;font-weight:500;margin-left:4px}
 .peak{font-size:13px;opacity:.9;margin:4px 0 6px}
 .bar{height:7px;border-radius:6px;background:rgba(255,255,255,.25);overflow:hidden}
-.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--spc-accent),hsl(${(hue + 20) % 360},95%,60%));transition:width .6s}
+.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--ac),color-mix(in srgb,var(--ac) 55%,#fff));transition:width .6s}
 .body{padding:14px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
-.tile{background:var(--spc-tile);border:1px solid var(--spc-border);border-radius:16px;padding:10px 12px;cursor:pointer}
-.tile ha-icon{--mdc-icon-size:20px;color:var(--spc-accent)}
+.tile{background:var(--gl);border:1px solid var(--glb);border-radius:16px;padding:10px 12px;cursor:pointer}
+.tile ha-icon{--mdc-icon-size:18px;color:var(--ac);background:var(--acs);border-radius:10px;padding:6px}
 .tv{font-size:20px;font-weight:650;margin-top:4px}
-.tv span{font-size:12px;font-weight:500;color:var(--spc-sub)}
-.tl{font-size:12px;color:var(--spc-sub)}
+.tv span{font-size:12px;font-weight:500;color:var(--mu)}
+.tl{font-size:12px;color:var(--mu)}
 .pr-good .tv,.ilot .pr-good{color:var(--spc-good)}
 .pr-warn .tv,.ilot .pr-warn{color:var(--spc-warn)}
 .pr-bad .tv,.ilot .pr-bad{color:var(--spc-bad)}
-.sec{font-size:13px;font-weight:600;color:var(--spc-sub);margin:16px 2px 8px;text-transform:uppercase;letter-spacing:.04em}
+.sec{font-size:13px;font-weight:600;color:var(--mu);margin:16px 2px 8px;text-transform:uppercase;letter-spacing:.04em}
 .gauge{position:relative;height:12px;border-radius:8px;
   background:linear-gradient(90deg,var(--spc-bad) 0%,var(--spc-bad) ${c.pr_warn}%,var(--spc-warn) ${c.pr_warn}%,var(--spc-warn) ${c.pr_good}%,var(--spc-good) ${c.pr_good}%,var(--spc-good) 100%);opacity:.9}
-.gauge b{position:absolute;top:-4px;width:4px;height:20px;border-radius:3px;background:var(--spc-text);box-shadow:0 0 6px rgba(0,0,0,.4);transform:translateX(-2px);transition:left .6s}
-.gl{display:flex;justify-content:space-between;font-size:12px;color:var(--spc-sub);margin-top:6px}
-.gl b{color:var(--spc-text)}
-.chartbox{background:var(--spc-tile);border:1px solid var(--spc-border);border-radius:16px;padding:10px 8px 8px}
+.gauge b{position:absolute;top:-4px;width:4px;height:20px;border-radius:3px;background:var(--tx);box-shadow:0 0 6px rgba(0,0,0,.4);transform:translateX(-2px);transition:left .6s}
+.gl{display:flex;justify-content:space-between;font-size:12px;color:var(--mu);margin-top:6px}
+.gl b{color:var(--tx)}
+.chartbox{background:var(--gl);border:1px solid var(--glb);border-radius:16px;padding:10px 8px 8px}
 .chart{width:100%;height:130px;display:block}
-.chart .grid{stroke:var(--spc-sub);stroke-opacity:.2;stroke-width:1;vector-effect:non-scaling-stroke}
-.chart .ax{fill:var(--spc-sub);font-size:8px}
-.legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--spc-sub);margin-top:4px}
+.chart .grid{stroke:var(--mu);stroke-opacity:.2;stroke-width:1;vector-effect:non-scaling-stroke}
+.chart .ax{fill:var(--mu);font-size:8px}
+.legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--mu);margin-top:4px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.lp{background:var(--spc-accent)}.lg{background:repeating-linear-gradient(90deg,var(--spc-sun) 0 4px,transparent 4px 7px)}
-.wait{height:130px;display:flex;align-items:center;justify-content:center;color:var(--spc-sub);font-size:13px}
+.lp{background:var(--ac)}.lg{background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)}
+.wait{height:130px;display:flex;align-items:center;justify-content:center;color:var(--mu);font-size:13px}
 .ilots{display:flex;flex-direction:column;gap:10px}
-.ilot{display:flex;gap:12px;align-items:center;background:var(--spc-tile);border:1px solid var(--spc-border);border-radius:16px;padding:8px;cursor:pointer}
+.ilot{display:flex;gap:12px;align-items:center;background:var(--gl);border:1px solid var(--glb);border-radius:16px;padding:8px;cursor:pointer}
 .ilot img{width:72px;height:56px;object-fit:cover;border-radius:10px;flex:none}
 .ib{flex:1;min-width:0}
 .in{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin-bottom:5px}
-.in span{color:var(--spc-sub);font-size:13px;white-space:nowrap}
+.in span{color:var(--mu);font-size:13px;white-space:nowrap}
 .ilot .bar{background:${dark ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.08)"}}
-.im{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--spc-sub);margin-top:6px}
+.im{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--mu);margin-top:6px}
 .im ha-icon{--mdc-icon-size:14px;margin-right:2px;vertical-align:-2px}
 </style>
-<ha-card>
+<ha-card class="${dark ? "dark" : "light"}" style="${gvStyle(c, dark)}">
   <div class="hero" data-entity="${spcEsc(c.power || (ilots[0] && ilots[0].power) || "")}">
     <img src="${spcEsc(c.image || SPC_DEFAULT_IMG)}" alt="" onerror="this.src='${SPC_DEFAULT_IMG}'">
     <div class="top">
@@ -467,11 +493,12 @@ ha-card{
 /* =================== Éditeur visuel =================== */
 
 const SPC_LABELS = {
+  ...GV_LABELS,
   title: "Titre",
   icon: "Icône",
   image: "Photo des panneaux (ex. /local/image/panneaux.png)",
   image_height: "Hauteur de la photo (px)",
-  hue: "Nuance de couleur",
+  theme: "Thème",
   power: "Puissance produite (W)",
   peak_power: "Puissance crête (Wc)",
   irradiance: "Irradiance (W/m²)",
@@ -491,7 +518,6 @@ const SPC_SCHEMA = [
   { name: "icon", selector: { icon: {} } },
   { name: "image", selector: { text: {} } },
   { name: "image_height", selector: { number: { min: 80, max: 400, step: 10, mode: "box", unit_of_measurement: "px" } } },
-  { name: "hue", selector: { number: { min: 0, max: 360, step: 1, mode: "slider" } } },
   { name: "power", selector: { entity: { domain: "sensor" } } },
   { name: "peak_power", selector: { number: { min: 0, max: 100000, step: 10, mode: "box", unit_of_measurement: "Wc" } } },
   { name: "irradiance", selector: { entity: { domain: "sensor" } } },
@@ -503,6 +529,8 @@ const SPC_SCHEMA = [
   { name: "chart_hours", selector: { number: { min: 6, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } } },
   { name: "pr_good", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "pr_warn", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
+  { name: "theme", selector: { select: { mode: "dropdown", options: [{ value: "auto", label: "Automatique" }, { value: "light", label: "Clair" }, { value: "dark", label: "Sombre" }] } } },
+  { type: "expandable", name: "", title: "Nuance de couleur", schema: GV_FIELDS },
 ];
 
 const SPC_ILOT_SCHEMA = [
@@ -555,9 +583,10 @@ class SolarPanelCardEditor extends HTMLElement {
     const main = document.createElement("ha-form");
     main.hass = this._hass;
     main.schema = SPC_SCHEMA;
-    main.data = { hue: 40, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, ...this._config, ilots: undefined };
+    main.data = { theme: "auto", ...GV_DEFAULTS, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, ...this._config, ilots: undefined };
     main.computeLabel = this._label;
     main.addEventListener("value-changed", (ev) => {
+      ev.stopPropagation();
       const ilots = this._config.ilots;
       this._config = { ...ev.detail.value };
       if (ilots) this._config.ilots = ilots;
@@ -577,6 +606,7 @@ class SolarPanelCardEditor extends HTMLElement {
       f.data = il;
       f.computeLabel = this._label;
       f.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
         const list = [...(this._config.ilots || [])];
         list[idx] = ev.detail.value;
         this._config = { ...this._config, ilots: list };
@@ -605,15 +635,12 @@ class SolarPanelCardEditor extends HTMLElement {
   }
 }
 
-customElements.define("solar-panel-card", SolarPanelCard);
-customElements.define("solar-panel-card-editor", SolarPanelCardEditor);
+if (!customElements.get("solar-panel-card")) {
+  customElements.define("solar-panel-card", SolarPanelCard);
+  customElements.define("solar-panel-card-editor", SolarPanelCardEditor);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "solar-panel-card", name: "Solaire — Production et rendement (FR)", description: "Production et rendement solaire, avec photo des panneaux et îlots", preview: true });
+}
 
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "solar-panel-card",
-  name: "Solar Panel Card",
-  description: "Production et rendement solaire, avec photo des panneaux et îlots",
-  preview: true,
-});
-
-console.info(`%c SOLAR-PANEL-CARD %c v${SPC_VERSION} `, "background:#f5a524;color:#000;font-weight:700", "background:#333;color:#fff");
+console.info(`%c SOLAR-PANEL-CARD %c v${SPC_VERSION} `, "color:#fff;background:#e8902c;font-weight:700;border-radius:3px 0 0 3px;padding:2px 4px", "color:#e8902c;background:#fff;font-weight:700;border-radius:0 3px 3px 0;padding:2px 4px");
+}

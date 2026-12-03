@@ -8,7 +8,7 @@ Style verre, thème clair/sombre automatique, éditeur visuel, en français.
 - Jauge « santé de l'installation » : Anormal / À surveiller / Bon (seuils réglables)
 - Graphique puissance et irradiance superposées sur 6 à 72 h
 - **Îlots** : un bloc par groupe de panneaux, avec sa photo, sa puissance, son pyranomètre et sa température
-- Nuance de couleur au choix ; un clic sur une valeur ouvre l'entité
+- Nuance de couleur commune à mes cartes (Braise, Océan, Lagon, Forêt, Lavande, Framboise, Ambre, Ardoise ou personnalisée) ; un clic sur une valeur ouvre l'entité
 
 ## Installation (HACS)
 
@@ -22,7 +22,8 @@ Style verre, thème clair/sombre automatique, éditeur visuel, en français.
 type: custom:solar-panel-card
 title: Production solaire
 image: /local/image/panneaux.png
-hue: 40
+theme: auto
+nuance: ambre
 power: sensor.esp_tableau_production_solaire_puissance
 peak_power: 1440
 irradiance: sensor.irradiance_estimee
@@ -65,7 +66,10 @@ ilots:
 | `image` | Photo des panneaux | dessin intégré |
 | `image_height` | Hauteur de la photo (px) | 170 |
 | `image_fit` | `cover` ou `contain` | cover |
-| `hue` | Nuance de couleur (0–360) | 40 |
+| `theme` | `auto`, `light` ou `dark` | auto |
+| `nuance` | `theme`, `braise`, `ocean`, `lagon`, `foret`, `lavande`, `framboise`, `ambre`, `ardoise` ou `perso` | theme |
+| `nuance_perso` | Couleur personnalisée `[r, g, b]` (avec `nuance: perso`) | — |
+| `intensite` | Intensité de la nuance sur le fond (0 à 2) | 1 |
 | `power` | Puissance produite (W) | — |
 | `peak_power` | Puissance crête (Wc), un nombre ou une entité | — |
 | `irradiance` | Irradiance (W/m²) | — |
