@@ -1,0 +1,146 @@
+###############################################################################
+# Package : Rendement solaire
+# Compare la production solaire à la luminosité extérieure
+#
+# Capteurs utilisés :
+#   - sensor.luminosite_exterieur                        (station météo Tuya, klux)
+#   - sensor.esp_tableau_production_solaire_puissance    (Esp-Tableau, W)
+#
+# À régler après installation :
+#   input_number.solaire_puissance_crete → 1440 Wc (préréglé)
+###############################################################################
+
+homeassistant:
+  customize:
+    # Active les statistiques long terme de la sonde (absentes par défaut)
+    sensor.luminosite_exterieur:
+      state_class: measurement
+
+input_number:
+  solaire_puissance_crete:
+    name: Puissance crête panneaux
+    icon: mdi:solar-panel
+    unit_of_measurement: Wc
+    min: 100
+    max: 12000
+    step: 10
+    initial: 1440
+    mode: box
+
+  solaire_seuil_luminosite:
+    name: Seuil luminosité calcul rendement
+    icon: mdi:brightness-5
+    unit_of_measurement: klux
+    min: 0
+    max: 50
+    step: 1
+    initial: 10
+    mode: box
+
+template:
+  - sensor:
+      # Ensoleillement estimé (lumière du soleil : environ 120 lux ≈ 1 W/m²)
+      - name: "Irradiance estimée"
+        unique_id: solaire_irradiance_estimee
+        icon: mdi:weather-sunny
+        unit_of_measurement: "W/m²"
+        device_class: irradiance
+        state_class: measurement
+        availability: "{{ has_value('sensor.luminosite_exterieur') }}"
+        state: >
+          {{ (states('sensor.luminosite_exterieur') | float(0) * 1000 / 120) | round(0) }}
+
+      # Watts produits pour 1 W/m² reçu
+      - name: "Rendement solaire instantané"
+        unique_id: solaire_rendement_instantane
+        icon: mdi:solar-power-variant
+        unit_of_measurement: "W/(W/m²)"
+        state_class: measurement
+        availability: >
+          {{ has_value('sensor.luminosite_exterieur')
+             and has_value('sensor.esp_tableau_production_solaire_puissance')
+             and states('sensor.luminosite_exterieur') | float(0)
+                 > states('input_number.solaire_seuil_luminosite') | float(10) }}
+        state: >
+          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000 / 120 %}
+          {{ (states('sensor.esp_tableau_production_solaire_puissance') | float(0) / g) | round(2) }}
+
+      # Taux de performance instantané (%) : production réelle / production théorique
+      - name: "Taux de performance solaire instantané"
+        unique_id: solaire_performance_instantane
+        icon: mdi:gauge
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: >
+          {{ has_value('sensor.luminosite_exterieur')
+             and has_value('sensor.esp_tableau_production_solaire_puissance')
+             and states('input_number.solaire_puissance_crete') | float(0) > 0
+             and states('sensor.luminosite_exterieur') | float(0)
+                 > states('input_number.solaire_seuil_luminosite') | float(10) }}
+        state: >
+          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000 / 120 %}
+          {% set theorique = states('input_number.solaire_puissance_crete') | float(0) * g / 1000 %}
+          {{ (states('sensor.esp_tableau_production_solaire_puissance') | float(0) / theorique * 100) | round(1) }}
+
+      # Rendement de la journée (énergie produite / ensoleillement reçu)
+      - name: "Rendement solaire du jour"
+        unique_id: solaire_rendement_jour
+        icon: mdi:solar-power
+        unit_of_measurement: "kWh/(kWh/m²)"
+        state_class: measurement
+        availability: "{{ states('sensor.solaire_ensoleillement_jour') | float(0) > 0.2 }}"
+        state: >
+          {{ (states('sensor.solaire_energie_jour') | float(0)
+              / states('sensor.solaire_ensoleillement_jour') | float(1)) | round(2) }}
+
+      # Taux de performance de la journée (%) — l'indicateur à suivre
+      - name: "Taux de performance solaire du jour"
+        unique_id: solaire_performance_jour
+        icon: mdi:chart-line
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: >
+          {{ states('sensor.solaire_ensoleillement_jour') | float(0) > 0.2
+             and states('input_number.solaire_puissance_crete') | float(0) > 0 }}
+        state: >
+          {% set kwc = states('input_number.solaire_puissance_crete') | float(0) / 1000 %}
+          {{ (states('sensor.solaire_energie_jour') | float(0)
+              / (kwc * states('sensor.solaire_ensoleillement_jour') | float(1)) * 100) | round(1) }}
+
+sensor:
+  # Énergie produite (kWh) à partir de la puissance
+  - platform: integration
+    source: sensor.esp_tableau_production_solaire_puissance
+    name: Solaire énergie intégrée
+    unique_id: solaire_energie_integree
+    unit_prefix: k
+    unit_time: h
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+
+  # Ensoleillement reçu (kWh/m²) à partir de l'irradiance estimée
+  - platform: integration
+    source: sensor.irradiance_estimee
+    name: Solaire ensoleillement cumulé
+    unique_id: solaire_ensoleillement_cumule
+    unit_prefix: k
+    unit_time: h
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+
+utility_meter:
+  # Pas de "name:" : l'entité garde l'id sensor.solaire_energie_jour
+  solaire_energie_jour:
+    unique_id: solaire_energie_jour
+    source: sensor.solaire_energie_integree
+    cycle: daily
+
+  # Pas de "name:" : l'entité garde l'id sensor.solaire_ensoleillement_jour
+  solaire_ensoleillement_jour:
+    unique_id: solaire_ensoleillement_jour
+    source: sensor.solaire_ensoleillement_cumule
+    cycle: daily

@@ -1,0 +1,85 @@
+# Solar Panel Card
+
+Carte Home Assistant de suivi de la **production** et du **rendement** de panneaux solaires.
+Style verre, thème clair/sombre automatique, éditeur visuel, en français.
+
+- Photo de tes panneaux en tête de carte, avec la puissance en direct et le % de la puissance crête
+- Irradiance, énergie du jour, rendement instantané et du jour (taux de performance)
+- Jauge « santé de l'installation » : Anormal / À surveiller / Bon (seuils réglables)
+- Graphique puissance et irradiance superposées sur 6 à 72 h
+- **Îlots** : un bloc par groupe de panneaux, avec sa photo, sa puissance, son pyranomètre et sa température
+- Nuance de couleur au choix ; un clic sur une valeur ouvre l'entité
+
+## Installation (HACS)
+
+1. HACS → menu ⋮ → **Dépôts personnalisés** → `https://github.com/Johan854/solar-panel-card`, type **Tableau de bord**
+2. Installe **Solar Panel Card**, puis recharge le navigateur
+3. Mets ta photo dans `/config/www/image/` (par exemple `panneaux.png`)
+
+## Configuration
+
+```yaml
+type: custom:solar-panel-card
+title: Production solaire
+image: /local/image/panneaux.png
+hue: 40
+power: sensor.esp_tableau_production_solaire_puissance
+peak_power: 1440
+irradiance: sensor.irradiance_estimee
+energy_today: sensor.solaire_energie_jour
+pr_now: sensor.taux_de_performance_solaire_instantane
+pr_today: sensor.taux_de_performance_solaire_du_jour
+show_chart: true
+chart_hours: 24
+```
+
+### Avec plusieurs îlots
+
+Si `power` est vide, la carte additionne la puissance des îlots. Même chose pour `peak_power`.
+
+```yaml
+type: custom:solar-panel-card
+title: Production solaire
+image: /local/image/panneaux.png
+irradiance: sensor.pyranometre_garage
+ilots:
+  - name: Toit du garage
+    image: /local/image/panneaux_garage.png
+    power: sensor.ilot_garage_puissance
+    peak_power: 1440
+    irradiance: sensor.pyranometre_garage
+    temperature: sensor.temp_panneau_garage
+  - name: Abri de jardin
+    image: /local/image/panneaux_abri.png
+    power: sensor.ilot_abri_puissance
+    peak_power: 1440
+    irradiance: sensor.pyranometre_abri
+```
+
+### Options
+
+| Option | Description | Défaut |
+|---|---|---|
+| `title` | Titre | Production solaire |
+| `icon` | Icône du titre | mdi:solar-panel-large |
+| `image` | Photo des panneaux | dessin intégré |
+| `image_height` | Hauteur de la photo (px) | 170 |
+| `image_fit` | `cover` ou `contain` | cover |
+| `hue` | Nuance de couleur (0–360) | 40 |
+| `power` | Puissance produite (W) | — |
+| `peak_power` | Puissance crête (Wc), un nombre ou une entité | — |
+| `irradiance` | Irradiance (W/m²) | — |
+| `temperature` | Température des panneaux | — |
+| `energy_today` | Énergie du jour (kWh) | — |
+| `pr_now` | Rendement instantané (%). Si absent, il est calculé avec `peak_power` et `irradiance` | calculé |
+| `pr_today` | Rendement du jour (%) | — |
+| `show_chart` | Graphique | true |
+| `chart_hours` | Durée du graphique (h) | 24 |
+| `pr_good` / `pr_warn` | Seuils de la jauge (%) | 75 / 60 |
+| `ilots` | Liste des îlots (`name`, `image`, `power`, `peak_power`, `irradiance`, `temperature`) | — |
+
+Les capteurs `irradiance_estimee`, `solaire_energie_jour` et `taux_de_performance_*` viennent du package `solaire_rendement.yaml`.
+
+## Licence
+
+MIT
