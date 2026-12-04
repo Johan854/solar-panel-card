@@ -4,6 +4,11 @@
 #   1. Sonde : production comparée à la luminosité extérieure (taux de performance)
 #   2. Prévision : production comparée à Forecast.Solar (taux de réalisation)
 #
+# Calibration de la sonde : input_number.solaire_facteur_lux
+#   = nombre de lux pour 1 W/m². Réglé à 42 d'après la journée du 4 décembre 2026.
+#   Pour l'ajuster : regarde sensor.facteur_lux_conseille en fin de journée
+#   ensoleillée et reporte la valeur dans "initial:" ci-dessous.
+#
 # Capteurs utilisés :
 #   - sensor.luminosite_exterieur                        (station météo Tuya, klux)
 #   - sensor.esp_tableau_production_solaire_puissance    (Esp-Tableau, W)
@@ -30,6 +35,16 @@ input_number:
     initial: 1440
     mode: box
 
+  solaire_facteur_lux:
+    name: Facteur lux par W/m²
+    icon: mdi:tune-variant
+    unit_of_measurement: "lx/(W/m²)"
+    min: 10
+    max: 200
+    step: 1
+    initial: 42
+    mode: box
+
   solaire_seuil_luminosite:
     name: Seuil luminosité calcul rendement
     icon: mdi:brightness-5
@@ -42,7 +57,7 @@ input_number:
 
 template:
   - sensor:
-      # Ensoleillement estimé (lumière du soleil : environ 120 lux ≈ 1 W/m²)
+      # Ensoleillement estimé (luminosité ÷ facteur de calibration)
       - name: "Irradiance estimée"
         unique_id: solaire_irradiance_estimee
         icon: mdi:weather-sunny
@@ -51,7 +66,8 @@ template:
         state_class: measurement
         availability: "{{ has_value('sensor.luminosite_exterieur') }}"
         state: >
-          {{ (states('sensor.luminosite_exterieur') | float(0) * 1000 / 120) | round(0) }}
+          {{ (states('sensor.luminosite_exterieur') | float(0) * 1000
+              / states('input_number.solaire_facteur_lux') | float(42)) | round(0) }}
 
       # Watts produits pour 1 W/m² reçu
       - name: "Rendement solaire instantané"
@@ -65,7 +81,8 @@ template:
              and states('sensor.luminosite_exterieur') | float(0)
                  > states('input_number.solaire_seuil_luminosite') | float(10) }}
         state: >
-          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000 / 120 %}
+          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000
+                     / states('input_number.solaire_facteur_lux') | float(42) %}
           {{ (states('sensor.esp_tableau_production_solaire_puissance') | float(0) / g) | round(2) }}
 
       # Taux de performance instantané (%) : production réelle / production théorique
@@ -81,7 +98,8 @@ template:
              and states('sensor.luminosite_exterieur') | float(0)
                  > states('input_number.solaire_seuil_luminosite') | float(10) }}
         state: >
-          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000 / 120 %}
+          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000
+                     / states('input_number.solaire_facteur_lux') | float(42) %}
           {% set theorique = states('input_number.solaire_puissance_crete') | float(0) * g / 1000 %}
           {{ (states('sensor.esp_tableau_production_solaire_puissance') | float(0) / theorique * 100) | round(1) }}
 
@@ -110,6 +128,20 @@ template:
           {{ (states('sensor.solaire_energie_jour') | float(0)
               / (kwc * states('sensor.solaire_ensoleillement_jour') | float(1)) * 100) | round(1) }}
 
+      # Facteur de calibration qui donnerait 80 % de taux de performance aujourd'hui
+      # (à lire en fin de journée bien ensoleillée)
+      - name: "Facteur lux conseillé"
+        unique_id: solaire_facteur_lux_conseille
+        icon: mdi:tune-variant
+        unit_of_measurement: "lx/(W/m²)"
+        availability: >
+          {{ states('sensor.solaire_ensoleillement_jour') | float(0) > 0.2
+             and has_value('sensor.taux_de_performance_solaire_du_jour')
+             and states('sensor.taux_de_performance_solaire_du_jour') | float(0) > 0 }}
+        state: >
+          {{ (states('input_number.solaire_facteur_lux') | float(42) * 80
+              / states('sensor.taux_de_performance_solaire_du_jour') | float(80)) | round(0) }}
+
   # ---------- Méthode 2 : comparaison avec la prévision Forecast.Solar ----------
   - sensor:
       # Production réelle / production prévue à cet instant
@@ -125,30 +157,32 @@ template:
           {{ (states('sensor.esp_tableau_production_solaire_puissance') | float(0)
               / states('sensor.power_production_now_3') | float(1) * 100) | round(1) }}
 
+      # Énergie prévue depuis ce matin = prévision du jour − reste à produire
+      - name: "Solaire prévu jusqu'ici"
+        unique_id: solaire_prevu_jusqu_ici
+        icon: mdi:weather-sunny-alert
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: measurement
+        availability: >
+          {{ has_value('sensor.energy_production_today_3')
+             and has_value('sensor.energy_production_today_remaining_3') }}
+        state: >
+          {{ [0, states('sensor.energy_production_today_3') | float(0)
+                - states('sensor.energy_production_today_remaining_3') | float(0)] | max | round(3) }}
+
       # Énergie produite / énergie prévue depuis ce matin — l'indicateur à suivre
       - name: "Réalisation solaire du jour"
         unique_id: solaire_realisation_jour
         icon: mdi:chart-bell-curve-cumulative
         unit_of_measurement: "%"
         state_class: measurement
-        availability: "{{ states('sensor.solaire_prevu_jour') | float(0) >= 0.1 }}"
+        availability: "{{ states('sensor.solaire_prevu_jusqu_ici') | float(0) >= 0.1 }}"
         state: >
           {{ (states('sensor.solaire_energie_jour') | float(0)
-              / states('sensor.solaire_prevu_jour') | float(1) * 100) | round(1) }}
+              / states('sensor.solaire_prevu_jusqu_ici') | float(1) * 100) | round(1) }}
 
 sensor:
-  # Énergie prévue par Forecast.Solar, cumulée au fil de la journée
-  - platform: integration
-    source: sensor.power_production_now_3
-    name: Solaire prévision intégrée
-    unique_id: solaire_prevision_integree
-    unit_prefix: k
-    unit_time: h
-    round: 3
-    method: left
-    max_sub_interval:
-      minutes: 5
-
   # Énergie produite (kWh) à partir de la puissance
   - platform: integration
     source: sensor.esp_tableau_production_solaire_puissance
@@ -178,12 +212,6 @@ utility_meter:
   solaire_energie_jour:
     unique_id: solaire_energie_jour
     source: sensor.solaire_energie_integree
-    cycle: daily
-
-  # Pas de "name:" : l'entité garde l'id sensor.solaire_prevu_jour
-  solaire_prevu_jour:
-    unique_id: solaire_prevu_jour
-    source: sensor.solaire_prevision_integree
     cycle: daily
 
   # Pas de "name:" : l'entité garde l'id sensor.solaire_ensoleillement_jour
