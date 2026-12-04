@@ -1,10 +1,13 @@
 ###############################################################################
 # Package : Rendement solaire
-# Compare la production solaire à la luminosité extérieure
+# Deux méthodes :
+#   1. Sonde : production comparée à la luminosité extérieure (taux de performance)
+#   2. Prévision : production comparée à Forecast.Solar (taux de réalisation)
 #
 # Capteurs utilisés :
 #   - sensor.luminosite_exterieur                        (station météo Tuya, klux)
 #   - sensor.esp_tableau_production_solaire_puissance    (Esp-Tableau, W)
+#   - sensor.power_production_now_3                      (Forecast.Solar « Maison », W)
 #
 # À régler après installation :
 #   input_number.solaire_puissance_crete → 1440 Wc (préréglé)
@@ -107,7 +110,45 @@ template:
           {{ (states('sensor.solaire_energie_jour') | float(0)
               / (kwc * states('sensor.solaire_ensoleillement_jour') | float(1)) * 100) | round(1) }}
 
+  # ---------- Méthode 2 : comparaison avec la prévision Forecast.Solar ----------
+  - sensor:
+      # Production réelle / production prévue à cet instant
+      - name: "Réalisation solaire instantanée"
+        unique_id: solaire_realisation_instantanee
+        icon: mdi:weather-partly-cloudy
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: >
+          {{ has_value('sensor.esp_tableau_production_solaire_puissance')
+             and states('sensor.power_production_now_3') | float(0) >= 30 }}
+        state: >
+          {{ (states('sensor.esp_tableau_production_solaire_puissance') | float(0)
+              / states('sensor.power_production_now_3') | float(1) * 100) | round(1) }}
+
+      # Énergie produite / énergie prévue depuis ce matin — l'indicateur à suivre
+      - name: "Réalisation solaire du jour"
+        unique_id: solaire_realisation_jour
+        icon: mdi:chart-bell-curve-cumulative
+        unit_of_measurement: "%"
+        state_class: measurement
+        availability: "{{ states('sensor.solaire_prevu_jour') | float(0) >= 0.1 }}"
+        state: >
+          {{ (states('sensor.solaire_energie_jour') | float(0)
+              / states('sensor.solaire_prevu_jour') | float(1) * 100) | round(1) }}
+
 sensor:
+  # Énergie prévue par Forecast.Solar, cumulée au fil de la journée
+  - platform: integration
+    source: sensor.power_production_now_3
+    name: Solaire prévision intégrée
+    unique_id: solaire_prevision_integree
+    unit_prefix: k
+    unit_time: h
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+
   # Énergie produite (kWh) à partir de la puissance
   - platform: integration
     source: sensor.esp_tableau_production_solaire_puissance
@@ -137,6 +178,12 @@ utility_meter:
   solaire_energie_jour:
     unique_id: solaire_energie_jour
     source: sensor.solaire_energie_integree
+    cycle: daily
+
+  # Pas de "name:" : l'entité garde l'id sensor.solaire_prevu_jour
+  solaire_prevu_jour:
+    unique_id: solaire_prevu_jour
+    source: sensor.solaire_prevision_integree
     cycle: daily
 
   # Pas de "name:" : l'entité garde l'id sensor.solaire_ensoleillement_jour

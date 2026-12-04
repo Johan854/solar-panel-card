@@ -5,7 +5,7 @@
  * Auteur : Johan854 — Licence MIT
  */
 
-const SPC_VERSION = "1.1.0";
+const SPC_VERSION = "1.2.0";
 
 /* === NUANCE COMMUNE v2 (cartes Johan854) === */
 const GV_NUANCES = [["braise", "Braise (rouge)", "#e0524f"], ["ocean", "Océan (bleu)", "#2f8fd8"], ["lagon", "Lagon (turquoise)", "#1fb5a8"], ["foret", "Forêt (vert)", "#3fae5a"], ["lavande", "Lavande (violet)", "#8a63d8"], ["framboise", "Framboise (rose)", "#e05597"], ["ambre", "Ambre (orange)", "#e8902c"], ["ardoise", "Ardoise (neutre)", "#7d8595"]];
@@ -78,6 +78,9 @@ class SolarPanelCard extends HTMLElement {
       energy_today: "sensor.solaire_energie_jour",
       pr_now: "sensor.taux_de_performance_solaire_instantane",
       pr_today: "sensor.taux_de_performance_solaire_du_jour",
+      forecast_power: "sensor.power_production_now_3",
+      realisation_now: "sensor.realisation_solaire_instantanee",
+      realisation_today: "sensor.realisation_solaire_du_jour",
       show_chart: true,
       chart_hours: 24,
     };
@@ -96,7 +99,7 @@ class SolarPanelCard extends HTMLElement {
     if (!config.power && !(Array.isArray(config.ilots) && config.ilots.length)) {
       throw new Error("Indique au moins une entité « power » ou un îlot");
     }
-    this._config = { theme: "auto", ...GV_DEFAULTS, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, ...config };
+    this._config = { theme: "auto", ...GV_DEFAULTS, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, fc_good: 90, fc_warn: 70, ...config };
     this._lastFetch = 0;
     this._chart = "";
     this._html = "";
@@ -170,11 +173,24 @@ class SolarPanelCard extends HTMLElement {
     return (p / (peak * g / 1000)) * 100;
   }
 
-  _prClass(pr) {
-    if (pr === null) return "na";
-    if (pr >= this._config.pr_good) return "good";
-    if (pr >= this._config.pr_warn) return "warn";
+  _prClass(pr, good = this._config.pr_good, warn = this._config.pr_warn) {
+    if (pr === null || pr === undefined) return "na";
+    if (pr >= good) return "good";
+    if (pr >= warn) return "warn";
     return "bad";
+  }
+
+  _fcClass(v) {
+    return this._prClass(v, this._config.fc_good, this._config.fc_warn);
+  }
+
+  _gauge(title, val, warn, good, naText) {
+    const cls = this._prClass(val, good, warn);
+    const label = { good: "Bon", warn: "À surveiller", bad: "Anormal", na: naText }[cls];
+    const pos = val === null ? null : Math.max(0, Math.min(100, val));
+    return `<div class="gt">${title}</div>
+    <div class="gauge" style="background:linear-gradient(90deg,var(--spc-bad) 0%,var(--spc-bad) ${warn}%,var(--spc-warn) ${warn}%,var(--spc-warn) ${good}%,var(--spc-good) ${good}%,var(--spc-good) 100%)">${pos !== null ? `<b style="left:${pos}%"></b>` : ""}</div>
+    <div class="gl"><span>Anormal &lt; ${warn} %</span><b>${val !== null ? `${spcFmt(val)} % — ${label}` : label}</b><span>Bon ≥ ${good} %</span></div>`;
   }
 
   _prLabel(pr) {
@@ -193,7 +209,7 @@ class SolarPanelCard extends HTMLElement {
     const ilots = this._ilots();
     const powerIds = c.power ? [c.power] : ilots.map((i) => i.power).filter(Boolean);
     const irrId = c.irradiance || (ilots[0] && ilots[0].irradiance);
-    const ids = [...new Set([...powerIds, irrId].filter(Boolean))];
+    const ids = [...new Set([...powerIds, irrId, c.forecast_power].filter(Boolean))];
     if (!ids.length) return;
 
     const hours = Number(c.chart_hours) || 24;
@@ -208,7 +224,7 @@ class SolarPanelCard extends HTMLElement {
         no_attributes: true,
         significant_changes_only: false,
       });
-      this._buildChart(res, powerIds, irrId, start.getTime(), now);
+      this._buildChart(res, powerIds, irrId, start.getTime(), now, c.forecast_power);
       this._html = "";
       this._render();
     } catch (e) {
@@ -245,7 +261,7 @@ class SolarPanelCard extends HTMLElement {
     return out;
   }
 
-  _buildChart(res, powerIds, irrId, t0, t1) {
+  _buildChart(res, powerIds, irrId, t0, t1, fcId) {
     const n = 96;
     const sums = new Array(n).fill(null);
     powerIds.forEach((id) => {
@@ -255,10 +271,11 @@ class SolarPanelCard extends HTMLElement {
       });
     });
     const irr = irrId ? this._series(res[irrId], t0, t1, n) : [];
+    const fc = fcId ? this._series(res[fcId], t0, t1, n) : [];
 
     const W = 320, H = 120, L = 30, R = 34, T = 8, B = 18;
     const iw = W - L - R, ih = H - T - B;
-    const maxP = Math.max(50, ...sums.filter((v) => v !== null)) * 1.1;
+    const maxP = Math.max(50, ...sums.filter((v) => v !== null), ...fc.filter((v) => v !== null)) * 1.1;
     const maxG = Math.max(100, ...irr.filter((v) => v !== null)) * 1.1;
     const x = (k) => L + (k / (n - 1)) * iw;
     const yP = (v) => T + ih - (v / maxP) * ih;
@@ -278,6 +295,14 @@ class SolarPanelCard extends HTMLElement {
       if (v === null) return;
       gline += `${started ? "L" : "M"}${x(k).toFixed(1)},${yG(v).toFixed(1)}`;
       started = true;
+    });
+
+    let fline = "";
+    let fstarted = false;
+    fc.forEach((v, k) => {
+      if (v === null) return;
+      fline += `${fstarted ? "L" : "M"}${x(k).toFixed(1)},${yP(v).toFixed(1)}`;
+      fstarted = true;
     });
 
     let ticks = "";
@@ -304,6 +329,7 @@ class SolarPanelCard extends HTMLElement {
   ${irrId ? `<text x="${L + iw + 4}" y="${T + 8}" class="ax">${spcFmt(maxG / 1.1)}</text>` : ""}
   <path d="${area}" fill="url(#spcg)"/>
   <path d="${line}" fill="none" stroke="var(--ac)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+  ${fline ? `<path d="${fline}" fill="none" stroke="var(--tx)" stroke-opacity=".55" stroke-width="1.4" stroke-dasharray="1 3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>` : ""}
   ${gline ? `<path d="${gline}" fill="none" stroke="var(--mu)" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : ""}
 </svg>`;
   }
@@ -360,7 +386,12 @@ class SolarPanelCard extends HTMLElement {
     else { status = "En production"; statusCls = "good"; }
 
     const prRef = prDay !== null ? prDay : prNow;
-    const prPos = prRef === null ? null : Math.max(0, Math.min(100, prRef));
+    const fcNowP = this._num(c.forecast_power);
+    const reNow = c.realisation_now ? this._num(c.realisation_now) : power !== null && fcNowP >= 30 ? (power / fcNowP) * 100 : null;
+    const reDay = this._num(c.realisation_today);
+    const reRef = reDay !== null ? reDay : reNow;
+    const hasFc = !!(c.forecast_power || c.realisation_now || c.realisation_today);
+    const hasPr = !!(c.pr_now || c.pr_today || irrId);
 
     const tiles = [
       this._tile("mdi:weather-sunny", "Irradiance", spcFmt(irr), " W/m²", irrId),
@@ -368,6 +399,10 @@ class SolarPanelCard extends HTMLElement {
       this._tile("mdi:gauge", "Rendement instantané", spcFmt(prNow, 0), " %", c.pr_now, `pr-${this._prClass(prNow)}`),
       this._tile("mdi:chart-line", "Rendement du jour", spcFmt(prDay, 0), " %", c.pr_today, `pr-${this._prClass(prDay)}`),
     ];
+    if (hasFc) {
+      tiles.push(this._tile("mdi:weather-partly-cloudy", "Vs prévision instant.", spcFmt(reNow, 0), " %", c.realisation_now || c.forecast_power, `pr-${this._fcClass(reNow)}`));
+      tiles.push(this._tile("mdi:chart-bell-curve-cumulative", "Vs prévision du jour", spcFmt(reDay, 0), " %", c.realisation_today, `pr-${this._fcClass(reDay)}`));
+    }
     if (c.temperature) tiles.push(this._tile("mdi:thermometer", "Temp. panneaux", spcFmt(temp, 1), " °C", c.temperature));
 
     const ilotsHtml = ilots.length
@@ -398,7 +433,7 @@ class SolarPanelCard extends HTMLElement {
     const chartHtml = c.show_chart
       ? `<div class="sec">Production et ensoleillement — ${spcEsc(c.chart_hours)} h</div>
          <div class="chartbox">${this._chart || `<div class="wait">Chargement de l'historique…</div>`}
-           <div class="legend"><span><i class="lp"></i>Puissance (W)</span>${irrId ? `<span><i class="lg"></i>Irradiance (W/m²)</span>` : ""}</div>
+           <div class="legend"><span><i class="lp"></i>Puissance (W)</span>${c.forecast_power ? `<span><i class="lf"></i>Prévision (W)</span>` : ""}${irrId ? `<span><i class="lg"></i>Irradiance (W/m²)</span>` : ""}</div>
          </div>`
       : "";
 
@@ -437,6 +472,7 @@ ha-card{
 .pr-warn .tv,.ilot .pr-warn{color:var(--spc-warn)}
 .pr-bad .tv,.ilot .pr-bad{color:var(--spc-bad)}
 .sec{font-size:13px;font-weight:600;color:var(--mu);margin:16px 2px 8px;text-transform:uppercase;letter-spacing:.04em}
+.gt{font-size:12px;font-weight:600;color:var(--tx);margin:10px 2px 6px}
 .gauge{position:relative;height:12px;border-radius:8px;
   background:linear-gradient(90deg,var(--spc-bad) 0%,var(--spc-bad) ${c.pr_warn}%,var(--spc-warn) ${c.pr_warn}%,var(--spc-warn) ${c.pr_good}%,var(--spc-good) ${c.pr_good}%,var(--spc-good) 100%);opacity:.9}
 .gauge b{position:absolute;top:-4px;width:4px;height:20px;border-radius:3px;background:var(--tx);box-shadow:0 0 6px rgba(0,0,0,.4);transform:translateX(-2px);transition:left .6s}
@@ -448,7 +484,7 @@ ha-card{
 .chart .ax{fill:var(--mu);font-size:8px}
 .legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--mu);margin-top:4px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.lp{background:var(--ac)}.lg{background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)}
+.lp{background:var(--ac)}.lf{background:repeating-linear-gradient(90deg,var(--tx) 0 2px,transparent 2px 5px);opacity:.6}.lg{background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)}
 .wait{height:130px;display:flex;align-items:center;justify-content:center;color:var(--mu);font-size:13px}
 .ilots{display:flex;flex-direction:column;gap:10px}
 .ilot{display:flex;gap:12px;align-items:center;background:var(--gl);border:1px solid var(--glb);border-radius:16px;padding:8px;cursor:pointer}
@@ -469,15 +505,15 @@ ha-card{
     </div>
     <div class="bottom">
       <div class="big">${spcFmt(power)}<span>W</span></div>
-      <div class="peak">${pct !== null ? `${spcFmt(pct)} % de ${spcFmt(peak)} Wc` : peak ? `${spcFmt(peak)} Wc installés` : ""}</div>
+      <div class="peak">${pct !== null ? `${spcFmt(pct)} % de ${spcFmt(peak)} Wc` : peak ? `${spcFmt(peak)} Wc installés` : ""}${fcNowP !== null ? ` · prévu ${spcFmt(fcNowP)} W` : ""}</div>
       <div class="bar"><i style="width:${pct || 0}%"></i></div>
     </div>
   </div>
   <div class="body">
     <div class="tiles">${tiles.join("")}</div>
     <div class="sec">Santé de l'installation</div>
-    <div class="gauge">${prPos !== null ? `<b style="left:${prPos}%"></b>` : ""}</div>
-    <div class="gl"><span>Anormal &lt; ${c.pr_warn} %</span><b>${prRef !== null ? `${spcFmt(prRef)} % — ${this._prLabel(prRef)}` : this._prLabel(null)}</b><span>Bon ≥ ${c.pr_good} %</span></div>
+    ${hasFc ? this._gauge("Selon la prévision", reRef, c.fc_warn, c.fc_good, "Pas encore de prévision") : ""}
+    ${hasPr ? this._gauge("Selon la sonde", prRef, c.pr_warn, c.pr_good, "Pas assez de soleil") : ""}
     ${chartHtml}
     ${ilotsHtml}
   </div>
@@ -508,6 +544,11 @@ const SPC_LABELS = {
   pr_today: "Rendement du jour (%)",
   show_chart: "Afficher le graphique",
   chart_hours: "Durée du graphique (h)",
+  forecast_power: "Prévision maintenant (W, Forecast.Solar)",
+  realisation_now: "Production vs prévision instantanée (%)",
+  realisation_today: "Production vs prévision du jour (%)",
+  fc_good: "Prévision : seuil « bon » (%)",
+  fc_warn: "Prévision : seuil « à surveiller » (%)",
   pr_good: "Seuil « bon » (%)",
   pr_warn: "Seuil « à surveiller » (%)",
   name: "Nom de l'îlot",
@@ -525,10 +566,15 @@ const SPC_SCHEMA = [
   { name: "energy_today", selector: { entity: { domain: "sensor" } } },
   { name: "pr_now", selector: { entity: { domain: "sensor" } } },
   { name: "pr_today", selector: { entity: { domain: "sensor" } } },
+  { name: "forecast_power", selector: { entity: { domain: "sensor" } } },
+  { name: "realisation_now", selector: { entity: { domain: "sensor" } } },
+  { name: "realisation_today", selector: { entity: { domain: "sensor" } } },
   { name: "show_chart", selector: { boolean: {} } },
   { name: "chart_hours", selector: { number: { min: 6, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } } },
   { name: "pr_good", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "pr_warn", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
+  { name: "fc_good", selector: { number: { min: 0, max: 150, step: 1, mode: "box", unit_of_measurement: "%" } } },
+  { name: "fc_warn", selector: { number: { min: 0, max: 150, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "theme", selector: { select: { mode: "dropdown", options: [{ value: "auto", label: "Automatique" }, { value: "light", label: "Clair" }, { value: "dark", label: "Sombre" }] } } },
   { type: "expandable", name: "", title: "Nuance de couleur", schema: GV_FIELDS },
 ];
@@ -583,7 +629,7 @@ class SolarPanelCardEditor extends HTMLElement {
     const main = document.createElement("ha-form");
     main.hass = this._hass;
     main.schema = SPC_SCHEMA;
-    main.data = { theme: "auto", ...GV_DEFAULTS, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, ...this._config, ilots: undefined };
+    main.data = { theme: "auto", ...GV_DEFAULTS, show_chart: true, chart_hours: 24, pr_good: 75, pr_warn: 60, fc_good: 90, fc_warn: 70, ...this._config, ilots: undefined };
     main.computeLabel = this._label;
     main.addEventListener("value-changed", (ev) => {
       ev.stopPropagation();

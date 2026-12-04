@@ -5,8 +5,11 @@ Style verre, thème clair/sombre automatique, éditeur visuel, en français.
 
 - Photo de tes panneaux en tête de carte, avec la puissance en direct et le % de la puissance crête
 - Irradiance, énergie du jour, rendement instantané et du jour (taux de performance)
-- Jauge « santé de l'installation » : Anormal / À surveiller / Bon (seuils réglables)
-- Graphique puissance et irradiance superposées sur 6 à 72 h
+- Deux façons de juger le rendement, affichables ensemble :
+  - **selon la prévision** : production réelle comparée à Forecast.Solar ;
+  - **selon la sonde** : production comparée à l'irradiance mesurée (taux de performance).
+- Jauges « santé de l'installation » : Anormal / À surveiller / Bon (seuils réglables)
+- Graphique sur 6 à 72 h : puissance, prévision et irradiance superposées
 - **Îlots** : un bloc par groupe de panneaux, avec sa photo, sa puissance, son pyranomètre et sa température
 - Nuance de couleur commune à mes cartes (Braise, Océan, Lagon, Forêt, Lavande, Framboise, Ambre, Ardoise ou personnalisée) ; un clic sur une valeur ouvre l'entité
 
@@ -30,6 +33,9 @@ irradiance: sensor.irradiance_estimee
 energy_today: sensor.solaire_energie_jour
 pr_now: sensor.taux_de_performance_solaire_instantane
 pr_today: sensor.taux_de_performance_solaire_du_jour
+forecast_power: sensor.power_production_now_3
+realisation_now: sensor.realisation_solaire_instantanee
+realisation_today: sensor.realisation_solaire_du_jour
 show_chart: true
 chart_hours: 24
 ```
@@ -77,12 +83,16 @@ ilots:
 | `energy_today` | Énergie du jour (kWh) | — |
 | `pr_now` | Rendement instantané (%). Si absent, il est calculé avec `peak_power` et `irradiance` | calculé |
 | `pr_today` | Rendement du jour (%) | — |
+| `forecast_power` | Production prévue maintenant (W), par ex. Forecast.Solar | — |
+| `realisation_now` | Production vs prévision instantanée (%). Si absent, calculée avec `forecast_power` | calculé |
+| `realisation_today` | Production vs prévision du jour (%) | — |
+| `fc_good` / `fc_warn` | Seuils de la jauge « selon la prévision » (%) | 90 / 70 |
 | `show_chart` | Graphique | true |
 | `chart_hours` | Durée du graphique (h) | 24 |
-| `pr_good` / `pr_warn` | Seuils de la jauge (%) | 75 / 60 |
+| `pr_good` / `pr_warn` | Seuils de la jauge « selon la sonde » (%) | 75 / 60 |
 | `ilots` | Liste des îlots (`name`, `image`, `power`, `peak_power`, `irradiance`, `temperature`) | — |
 
-Les capteurs `irradiance_estimee`, `solaire_energie_jour` et `taux_de_performance_*` viennent du package `solaire_rendement.yaml`.
+Les capteurs `irradiance_estimee`, `solaire_energie_jour`, `taux_de_performance_*` et `realisation_solaire_*` viennent du package [`examples/solaire_rendement.yaml`](examples/solaire_rendement.yaml).
 
 ## Licence
 
