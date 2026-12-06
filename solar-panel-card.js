@@ -5,7 +5,7 @@
  * Auteur : Johan854 — Licence MIT
  */
 
-const SPC_VERSION = "1.2.0";
+const SPC_VERSION = "1.3.0";
 
 /* === NUANCE COMMUNE v2 (cartes Johan854) === */
 const GV_NUANCES = [["braise", "Braise (rouge)", "#e0524f"], ["ocean", "Océan (bleu)", "#2f8fd8"], ["lagon", "Lagon (turquoise)", "#1fb5a8"], ["foret", "Forêt (vert)", "#3fae5a"], ["lavande", "Lavande (violet)", "#8a63d8"], ["framboise", "Framboise (rose)", "#e05597"], ["ambre", "Ambre (orange)", "#e8902c"], ["ardoise", "Ardoise (neutre)", "#7d8595"]];
@@ -79,6 +79,7 @@ class SolarPanelCard extends HTMLElement {
       pr_now: "sensor.taux_de_performance_solaire_instantane",
       pr_today: "sensor.taux_de_performance_solaire_du_jour",
       forecast_power: "sensor.power_production_now_3",
+      expected_power: "sensor.production_attendue_sonde",
       realisation_now: "sensor.realisation_solaire_instantanee",
       realisation_today: "sensor.realisation_solaire_du_jour",
       show_chart: true,
@@ -209,7 +210,8 @@ class SolarPanelCard extends HTMLElement {
     const ilots = this._ilots();
     const powerIds = c.power ? [c.power] : ilots.map((i) => i.power).filter(Boolean);
     const irrId = c.irradiance || (ilots[0] && ilots[0].irradiance);
-    const ids = [...new Set([...powerIds, irrId, c.forecast_power].filter(Boolean))];
+    const showIrr = c.expected_power ? !!c.chart_irradiance : true;
+    const ids = [...new Set([...powerIds, showIrr ? irrId : null, c.forecast_power, c.expected_power].filter(Boolean))];
     if (!ids.length) return;
 
     const hours = Number(c.chart_hours) || 24;
@@ -224,7 +226,7 @@ class SolarPanelCard extends HTMLElement {
         no_attributes: true,
         significant_changes_only: false,
       });
-      this._buildChart(res, powerIds, irrId, start.getTime(), now, c.forecast_power);
+      this._buildChart(res, powerIds, showIrr ? irrId : null, start.getTime(), now, c.forecast_power, c.expected_power);
       this._html = "";
       this._render();
     } catch (e) {
@@ -261,7 +263,7 @@ class SolarPanelCard extends HTMLElement {
     return out;
   }
 
-  _buildChart(res, powerIds, irrId, t0, t1, fcId) {
+  _buildChart(res, powerIds, irrId, t0, t1, fcId, expId) {
     const n = 96;
     const sums = new Array(n).fill(null);
     powerIds.forEach((id) => {
@@ -272,10 +274,11 @@ class SolarPanelCard extends HTMLElement {
     });
     const irr = irrId ? this._series(res[irrId], t0, t1, n) : [];
     const fc = fcId ? this._series(res[fcId], t0, t1, n) : [];
+    const ex = expId ? this._series(res[expId], t0, t1, n) : [];
 
     const W = 320, H = 120, L = 30, R = 34, T = 8, B = 18;
     const iw = W - L - R, ih = H - T - B;
-    const maxP = Math.max(50, ...sums.filter((v) => v !== null), ...fc.filter((v) => v !== null)) * 1.1;
+    const maxP = Math.max(50, ...sums.filter((v) => v !== null), ...fc.filter((v) => v !== null), ...ex.filter((v) => v !== null)) * 1.1;
     const maxG = Math.max(100, ...irr.filter((v) => v !== null)) * 1.1;
     const x = (k) => L + (k / (n - 1)) * iw;
     const yP = (v) => T + ih - (v / maxP) * ih;
@@ -305,6 +308,14 @@ class SolarPanelCard extends HTMLElement {
       fstarted = true;
     });
 
+    let eline = "";
+    let estarted = false;
+    ex.forEach((v, k) => {
+      if (v === null) return;
+      eline += `${estarted ? "L" : "M"}${x(k).toFixed(1)},${yP(v).toFixed(1)}`;
+      estarted = true;
+    });
+
     let ticks = "";
     const hours = (t1 - t0) / 3600000;
     const every = hours > 36 ? 12 : 6;
@@ -330,6 +341,7 @@ class SolarPanelCard extends HTMLElement {
   <path d="${area}" fill="url(#spcg)"/>
   <path d="${line}" fill="none" stroke="var(--ac)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
   ${fline ? `<path d="${fline}" fill="none" stroke="var(--tx)" stroke-opacity=".55" stroke-width="1.4" stroke-dasharray="1 3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>` : ""}
+  ${eline ? `<path d="${eline}" fill="none" stroke="var(--spc-good)" stroke-width="1.5" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>` : ""}
   ${gline ? `<path d="${gline}" fill="none" stroke="var(--mu)" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>` : ""}
 </svg>`;
   }
@@ -433,7 +445,7 @@ class SolarPanelCard extends HTMLElement {
     const chartHtml = c.show_chart
       ? `<div class="sec">Production et ensoleillement — ${spcEsc(c.chart_hours)} h</div>
          <div class="chartbox">${this._chart || `<div class="wait">Chargement de l'historique…</div>`}
-           <div class="legend"><span><i class="lp"></i>Puissance (W)</span>${c.forecast_power ? `<span><i class="lf"></i>Prévision (W)</span>` : ""}${irrId ? `<span><i class="lg"></i>Irradiance (W/m²)</span>` : ""}</div>
+           <div class="legend"><span><i class="lp"></i>Puissance (W)</span>${c.forecast_power ? `<span><i class="lf"></i>Prévision (W)</span>` : ""}${c.expected_power ? `<span><i class="le"></i>Attendue (W)</span>` : ""}${irrId && (!c.expected_power || c.chart_irradiance) ? `<span><i class="lg"></i>Irradiance (W/m²)</span>` : ""}</div>
          </div>`
       : "";
 
@@ -484,7 +496,7 @@ ha-card{
 .chart .ax{fill:var(--mu);font-size:8px}
 .legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--mu);margin-top:4px}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.lp{background:var(--ac)}.lf{background:repeating-linear-gradient(90deg,var(--tx) 0 2px,transparent 2px 5px);opacity:.6}.lg{background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)}
+.lp{background:var(--ac)}.le{background:repeating-linear-gradient(90deg,var(--spc-good) 0 5px,transparent 5px 8px)}.lf{background:repeating-linear-gradient(90deg,var(--tx) 0 2px,transparent 2px 5px);opacity:.6}.lg{background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)}
 .wait{height:130px;display:flex;align-items:center;justify-content:center;color:var(--mu);font-size:13px}
 .ilots{display:flex;flex-direction:column;gap:10px}
 .ilot{display:flex;gap:12px;align-items:center;background:var(--gl);border:1px solid var(--glb);border-radius:16px;padding:8px;cursor:pointer}
@@ -547,6 +559,8 @@ const SPC_LABELS = {
   forecast_power: "Prévision maintenant (W, Forecast.Solar)",
   realisation_now: "Production vs prévision instantanée (%)",
   realisation_today: "Production vs prévision du jour (%)",
+  expected_power: "Production attendue d'après la sonde (W)",
+  chart_irradiance: "Graphique : garder aussi la courbe d'irradiance",
   fc_good: "Prévision : seuil « bon » (%)",
   fc_warn: "Prévision : seuil « à surveiller » (%)",
   pr_good: "Seuil « bon » (%)",
@@ -569,7 +583,9 @@ const SPC_SCHEMA = [
   { name: "forecast_power", selector: { entity: { domain: "sensor" } } },
   { name: "realisation_now", selector: { entity: { domain: "sensor" } } },
   { name: "realisation_today", selector: { entity: { domain: "sensor" } } },
+  { name: "expected_power", selector: { entity: { domain: "sensor" } } },
   { name: "show_chart", selector: { boolean: {} } },
+  { name: "chart_irradiance", selector: { boolean: {} } },
   { name: "chart_hours", selector: { number: { min: 6, max: 72, step: 1, mode: "box", unit_of_measurement: "h" } } },
   { name: "pr_good", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },
   { name: "pr_warn", selector: { number: { min: 0, max: 100, step: 1, mode: "box", unit_of_measurement: "%" } } },

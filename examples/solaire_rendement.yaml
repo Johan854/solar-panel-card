@@ -5,9 +5,10 @@
 #   2. Prévision : production comparée à Forecast.Solar (taux de réalisation)
 #
 # Calibration de la sonde : input_number.solaire_facteur_lux
-#   = nombre de lux pour 1 W/m². Réglé à 42 d'après la journée du 4 décembre 2026.
-#   Pour l'ajuster : regarde sensor.facteur_lux_conseille en fin de journée
-#   ensoleillée et reporte la valeur dans "initial:" ci-dessous.
+#   = nombre de lux pour 1 W/m² (départ : 42, mesuré le 4 décembre 2026).
+#   Il s'ajuste tout seul chaque soir (automatisation en bas du fichier) :
+#   30 % de la valeur conseillée du jour, 70 % de l'ancienne valeur.
+#   Tu peux aussi le corriger à la main dans l'interface : la valeur est gardée.
 #
 # Capteurs utilisés :
 #   - sensor.luminosite_exterieur                        (station météo Tuya, klux)
@@ -42,7 +43,6 @@ input_number:
     min: 10
     max: 200
     step: 1
-    initial: 42
     mode: box
 
   solaire_seuil_luminosite:
@@ -68,6 +68,20 @@ template:
         state: >
           {{ (states('sensor.luminosite_exterieur') | float(0) * 1000
               / states('input_number.solaire_facteur_lux') | float(42)) | round(0) }}
+
+      # Production qu'on devrait avoir avec la lumière mesurée (rendement visé 80 %)
+      # → à tracer sur le même axe que la production réelle
+      - name: "Production attendue sonde"
+        unique_id: solaire_production_attendue_sonde
+        icon: mdi:solar-power-variant-outline
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ has_value('sensor.luminosite_exterieur') }}"
+        state: >
+          {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000
+                     / states('input_number.solaire_facteur_lux') | float(42) %}
+          {{ (states('input_number.solaire_puissance_crete') | float(1440) * g / 1000 * 0.8) | round(0) }}
 
       # Watts produits pour 1 W/m² reçu
       - name: "Rendement solaire instantané"
@@ -134,6 +148,7 @@ template:
         unique_id: solaire_facteur_lux_conseille
         icon: mdi:tune-variant
         unit_of_measurement: "lx/(W/m²)"
+        state_class: measurement
         availability: >
           {{ states('sensor.solaire_ensoleillement_jour') | float(0) > 0.2
              and has_value('sensor.taux_de_performance_solaire_du_jour')
@@ -219,3 +234,29 @@ utility_meter:
     unique_id: solaire_ensoleillement_jour
     source: sensor.solaire_ensoleillement_cumule
     cycle: daily
+
+automation:
+  # Chaque soir, le facteur de la sonde se rapproche de la valeur conseillée du jour.
+  # Seulement les jours assez lumineux, et sans jamais sortir de 15 à 150.
+  - id: solaire_apprentissage_facteur_lux
+    alias: "Solaire : ajustement automatique de la sonde"
+    description: "Ajuste input_number.solaire_facteur_lux à partir du facteur conseillé du jour"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "23:50:00"
+    conditions:
+      - condition: numeric_state
+        entity_id: sensor.solaire_ensoleillement_jour
+        above: 0.5
+      - condition: template
+        value_template: "{{ has_value('sensor.facteur_lux_conseille') }}"
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.solaire_facteur_lux
+        data:
+          value: >
+            {% set ancien = states('input_number.solaire_facteur_lux') | float(42) %}
+            {% set conseil = states('sensor.facteur_lux_conseille') | float(ancien) %}
+            {{ [15, [150, (ancien * 0.7 + conseil * 0.3) | round(0)] | min] | max }}

@@ -9,7 +9,7 @@ Style verre, thème clair/sombre automatique, éditeur visuel, en français.
   - **selon la prévision** : production réelle comparée à Forecast.Solar ;
   - **selon la sonde** : production comparée à l'irradiance mesurée (taux de performance).
 - Jauges « santé de l'installation » : Anormal / À surveiller / Bon (seuils réglables)
-- Graphique sur 6 à 72 h : puissance, prévision et irradiance superposées
+- Graphique sur 6 à 72 h : production réelle, prévue et attendue sur le même axe (ou irradiance)
 - **Îlots** : un bloc par groupe de panneaux, avec sa photo, sa puissance, son pyranomètre et sa température
 - Nuance de couleur commune à mes cartes (Braise, Océan, Lagon, Forêt, Lavande, Framboise, Ambre, Ardoise ou personnalisée) ; un clic sur une valeur ouvre l'entité
 
@@ -36,6 +36,7 @@ pr_today: sensor.taux_de_performance_solaire_du_jour
 forecast_power: sensor.power_production_now_3
 realisation_now: sensor.realisation_solaire_instantanee
 realisation_today: sensor.realisation_solaire_du_jour
+expected_power: sensor.production_attendue_sonde
 show_chart: true
 chart_hours: 24
 ```
@@ -87,6 +88,8 @@ ilots:
 | `realisation_now` | Production vs prévision instantanée (%). Si absent, calculée avec `forecast_power` | calculé |
 | `realisation_today` | Production vs prévision du jour (%) | — |
 | `fc_good` / `fc_warn` | Seuils de la jauge « selon la prévision » (%) | 90 / 70 |
+| `expected_power` | Production attendue en W (par ex. d'après la sonde), tracée sur le même axe que la production | — |
+| `chart_irradiance` | Garder aussi la courbe d'irradiance quand `expected_power` est renseigné | false |
 | `show_chart` | Graphique | true |
 | `chart_hours` | Durée du graphique (h) | 24 |
 | `pr_good` / `pr_warn` | Seuils de la jauge « selon la sonde » (%) | 75 / 60 |
