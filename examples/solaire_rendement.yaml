@@ -51,8 +51,8 @@ input_number:
     unit_of_measurement: klux
     min: 0
     max: 50
-    step: 1
-    initial: 10
+    step: 0.5
+    initial: 3
     mode: box
 
 template:
@@ -93,7 +93,7 @@ template:
           {{ has_value('sensor.luminosite_exterieur')
              and has_value('sensor.esp_tableau_production_solaire_puissance')
              and states('sensor.luminosite_exterieur') | float(0)
-                 > states('input_number.solaire_seuil_luminosite') | float(10) }}
+                 > states('input_number.solaire_seuil_luminosite') | float(3) }}
         state: >
           {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000
                      / states('input_number.solaire_facteur_lux') | float(42) %}
@@ -110,7 +110,7 @@ template:
              and has_value('sensor.esp_tableau_production_solaire_puissance')
              and states('input_number.solaire_puissance_crete') | float(0) > 0
              and states('sensor.luminosite_exterieur') | float(0)
-                 > states('input_number.solaire_seuil_luminosite') | float(10) }}
+                 > states('input_number.solaire_seuil_luminosite') | float(3) }}
         state: >
           {% set g = states('sensor.luminosite_exterieur') | float(0) * 1000
                      / states('input_number.solaire_facteur_lux') | float(42) %}
